@@ -1,0 +1,80 @@
+{% macro empty(what) %}<p class="dim">No {{ what }} in this range yet.</p>{% endmacro %}
+{% macro tile(name, value, sub) %}<div class="tile"><h3>{{ name }}</h3><b>{{ value }}</b><span>{{ sub }}</span></div>{% endmacro %}
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Health receiver</title><link rel="stylesheet" href="/static/style.css"><script src="/static/tips.js" defer></script></head>
+<body><main>
+<header><h1>Health</h1>
+{% if person %}<nav aria-label="Range">{% for r in ranges %}<a href="/?days={{ r }}&amp;user={{ person }}"{% if r == range %} aria-current="page"{% endif %}>{{ r }} days</a>{% endfor %}</nav>{% endif %}
+{% if not cfg.demo %}<form method="post" action="/logout"><button class="plain">Sign out</button></form>{% endif %}</header>
+{% if people|length > 1 %}<nav class="people" aria-label="Person">{% for p in people %}<a href="/?days={{ range }}&amp;user={{ p.id }}"{% if p.id == person %} aria-current="page"{% endif %}>{{ p.label }}</a>{% endfor %}</nav>{% endif %}
+{% if note %}<p class="note" role="status">{{ note }}</p>{% endif %}
+{% if person and is_demo %}<p class="note">Made-up data from the fake phone. Nobody's real health is shown here.</p>{% endif %}
+
+{% if not person %}
+<section><h2>Nothing has arrived yet</h2>
+<p>Send data to <code>{{ origin }}/v1/batches</code> (the PulsHealth app; enter only <code>{{ origin }}</code> there) or
+<code>{{ origin }}/v1/records</code> (simple JSON). To try it with made-up data, run <code>health-receiver fake-phone</code>.</p></section>
+{% else %}
+
+<div class="tiles">
+{% if last %}{{ tile(last_day, hm(last.asleep_min) if last.asleep_min is not none else hm(last.span_min), "asleep, " ~ last.bed.strftime("%H:%M") ~ " to " ~ last.wake.strftime("%H:%M") if last.asleep_min is not none else "in bed; sleep wasn't measured") }}{% endif %}
+{% if average %}{{ tile("Average night", hm(average), measured ~ " measured night" ~ ("" if measured == 1 else "s")) }}{% endif %}
+{% if latest.steps %}{{ tile("Steps", "{:,.0f}".format(latest.steps[0]), latest.steps[1]) }}{% endif %}
+{% if latest.resting_heart_rate %}{{ tile("Resting heart rate", "%.0f bpm"|format(latest.resting_heart_rate[0]), latest.resting_heart_rate[1]) }}{% endif %}
+{% if latest.hrv_ms %}{{ tile("HRV (SDNN)", "%.0f ms"|format(latest.hrv_ms[0]), latest.hrv_ms[1]) }}{% endif %}
+{% if weight %}{{ tile("Weight", weight[0], weight[1]) }}{% endif %}
+</div>
+
+{% if hyp %}<section><h2>{{ last_day }}, stage by stage</h2>
+<div class="scroll"><svg viewBox="0 0 760 {{ hyp.h + 22 }}" role="img" aria-label="Sleep stages over the night; the minutes per stage are listed below">
+{% for t in hyp.ticks %}<line class="grid" x1="{{ t.x }}" x2="{{ t.x }}" y1="0" y2="{{ hyp.h }}"/><text class="mid" x="{{ t.x }}" y="{{ hyp.h + 16 }}">{{ t.label }}</text>{% endfor %}
+{% for l in hyp.lanes %}<text x="0" y="{{ l.y }}">{{ l.name }}</text>{% endfor %}
+{% for b in hyp.bars %}<rect class="s-{{ b.stage }}" x="{{ b.x }}" y="{{ b.y }}" width="{{ b.w }}" height="20" rx="2" data-tip="{{ b.tip }}"/>{% endfor %}
+</svg></div>
+<p class="dim">{% for l in hyp.lanes %}{{ l.name }} {{ hm(l.minutes) }}{% if not loop.last %} · {% endif %}{% endfor %}{% if last.sources %} · from {{ last.sources|join(", ") }}{% endif %}</p></section>{% endif %}
+
+<section><h2>Nights</h2>
+{% if nights %}<p class="legend"><span><i class="k night"></i>Night</span>{% if nights.naps %}<span><i class="k nap"></i>Nap</span>{% endif %}{% if nights.beds %}<span><i class="k bed"></i>In bed only, sleep not measured</span>{% endif %}</p>
+<div class="scroll"><svg viewBox="0 0 760 {{ nights.h + 22 }}" role="img" aria-label="When each night and nap began and ended; the table below has the numbers">
+{% for t in nights.ticks %}<line class="grid" x1="{{ t.x }}" x2="{{ t.x }}" y1="0" y2="{{ nights.h }}"/><text class="mid" x="{{ t.x }}" y="{{ nights.h + 16 }}">{{ t.label }}</text>{% endfor %}
+{% for r in nights.rows %}<text x="0" y="{{ r.y }}">{{ r.label }}</text>{% endfor %}
+{% for m in nights.marks %}<rect class="{{ m.kind }}" x="{{ m.x }}" y="{{ m.y }}" width="{{ m.w }}" height="12" rx="4" data-tip="{{ m.tip }}"/>{% endfor %}
+</svg></div>{% else %}{{ empty("sleep") }}{% endif %}</section>
+
+<div class="pair">
+<section><h2>Steps</h2>
+{% if steps %}<svg viewBox="0 0 760 204" role="img" aria-label="Steps per day; the table below has the numbers">
+{% for a in steps.axis %}<line class="{{ 'base' if loop.first else 'grid' }}" x1="80" x2="736" y1="{{ a.y }}" y2="{{ a.y }}"/><text class="end" x="72" y="{{ a.y + 4 }}">{{ a.label }}</text>{% endfor %}
+{% for b in steps.bars %}<path class="bar" d="M{{ b.x }} {{ steps.base }}v-{{ [b.h - 4, 0]|max }}q0-4 4-4h{{ [b.w - 8, 0]|max }}q4 0 4 4v{{ [b.h - 4, 0]|max }}z" data-tip="{{ b.tip }}"/>{% endfor %}
+{% for t in steps.ticks %}<text class="mid" x="{{ t.x }}" y="198">{{ t.label }}</text>{% endfor %}
+</svg>{% else %}{{ empty("steps") }}{% endif %}</section>
+
+<section><h2>Heart rate, bpm</h2>
+{% if heart %}<p class="legend"><span><i class="k range"></i>Lowest to highest</span>{% if heart.dots %}<span><i class="k dot"></i>Resting</span>{% endif %}</p>
+<svg viewBox="0 0 760 204" role="img" aria-label="Heart rate range and resting heart rate per day; the table below has the numbers">
+{% for a in heart.axis %}<line class="grid" x1="80" x2="736" y1="{{ a.y }}" y2="{{ a.y }}"/><text class="end" x="72" y="{{ a.y + 4 }}">{{ a.label }}</text>{% endfor %}
+{% for b in heart.bars %}<rect class="range" x="{{ b.x }}" y="{{ b.y }}" width="{{ b.w }}" height="{{ b.h }}" rx="{{ b.w / 2 }}" data-tip="{{ b.tip }}"/>{% endfor %}
+{% for d in heart.dots %}<circle class="dot" cx="{{ d.x }}" cy="{{ d.y }}" r="{{ heart.r }}" data-tip="{{ d.tip }}"/>{% endfor %}
+{% for t in heart.ticks %}<text class="mid" x="{{ t.x }}" y="198">{{ t.label }}</text>{% endfor %}
+</svg>{% else %}{{ empty("heart rate") }}{% endif %}</section>
+</div>
+
+<section><h2>Workouts</h2>
+{% if workouts %}<div class="scroll"><table><thead><tr><th>When</th><th>Activity</th><th class="n">Minutes</th><th class="n">Distance</th><th class="n">Energy, kcal</th><th class="n">Average bpm</th><th>From</th></tr></thead><tbody>
+{% for w in workouts %}<tr><td>{{ w.when }}</td><td>{{ w.activity }}</td><td class="n">{{ w.minutes }}</td><td class="n">{{ w.distance }}</td><td class="n">{{ "%.0f"|format(w.energy) if w.energy is not none }}</td><td class="n">{{ "%.0f"|format(w.heart) if w.heart is not none }}</td><td>{{ w.source }}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}{{ empty("workouts") }}{% endif %}</section>
+
+<section><details><summary>All numbers, day by day</summary><div class="scroll"><table><thead><tr><th>Day</th><th>Night</th><th class="n">Asleep</th><th class="n">Naps</th><th class="n">Steps</th><th class="n">Distance</th><th class="n">Active kcal</th><th class="n">Heart rate</th><th class="n">Resting</th><th class="n">HRV</th></tr></thead><tbody>
+{% for d in table %}<tr><td>{{ d.day }}</td><td>{% if d.night %}{{ d.night.bed.strftime("%H:%M") }} to {{ d.night.wake.strftime("%H:%M") }}{% endif %}</td><td class="n">{% if d.night %}{{ hm(d.night.asleep_min) or "in bed only" }}{% endif %}</td><td class="n">{{ hm(d.naps|sum(attribute="asleep_min")) if d.naps }}</td><td class="n">{{ "{:,.0f}".format(d.steps) if d.steps is not none }}</td><td class="n">{{ d.distance }}</td><td class="n">{{ "%.0f"|format(d.energy) if d.energy is not none }}</td><td class="n">{% if d.low is not none and d.high is not none %}{{ "%.0f to %.0f"|format(d.low, d.high) }}{% endif %}</td><td class="n">{{ "%.0f"|format(d.resting) if d.resting is not none }}</td><td class="n">{{ "%.0f"|format(d.hrv) if d.hrv is not none }}</td></tr>{% endfor %}
+</tbody></table></div></details></section>
+
+<section><h2>Your data</h2>
+<p>Last upload {{ ago }}, {{ uploads }} so far. Time zone {{ tz }}.</p>
+<ul class="files">{% for k, text in kinds.items() %}<li>{{ text|capitalize }}: <a href="/export/{{ k }}.csv?user={{ person }}">CSV</a> <a href="/export/{{ k }}.json?user={{ person }}">JSON</a></li>{% endfor %}</ul>
+{% if ignored %}<details><summary>Received but not stored</summary><p class="dim">{% for i in ignored %}{{ i.what }} ({{ "{:,}".format(i.n) }}){% if not loop.last %}, {% endif %}{% endfor %}</p></details>{% endif %}
+<details><summary>Delete everything</summary><form method="post" action="/delete-all"><p>This erases all stored health data of every person, for good. Data in Apple Health on the phone isn't touched.</p>
+<label for="confirm">Type DELETE</label><input id="confirm" name="confirm" autocomplete="off" required> <button class="danger">Delete everything</button></form></details></section>
+{% endif %}
+<footer>Not medical advice, and not a medical device. Not affiliated with Apple or PulsHealth.</footer>
+</main><div id="tip" role="status" hidden></div></body></html>
